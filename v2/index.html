@@ -55,7 +55,7 @@ svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.65;strok
  footer{padding-bottom:max(26px,env(safe-area-inset-bottom))}
  header button{width:clamp(37px,10.6vw,44px)}
  #hint{font-size:11px}
- #dock button{width:21vw;font-size:13px;gap:6px}
+ #dock button{width:min(27vw,94px);font-size:13px;gap:6px}
  #dock svg{width:17px}
  #speed span{font-size:13px}
  h1{font-size:17px}
@@ -101,8 +101,6 @@ svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.65;strok
 <nav id="dock" aria-label="黑洞特效">
 <button id="cruise" aria-pressed="false" title="自动巡航（C）">
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.3"/><ellipse cx="12" cy="12" rx="11.6" ry="3.65" transform="rotate(-32 12 12)"/></svg>巡航</button>
-<button id="jets" aria-pressed="false" title="双极喷流（J）">
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 10 12 1l3 9m0 4-3 9-3-9M3 10l4 2-4 2m18-4-4 2 4 2"/></svg>喷流</button>
 <span class="split"></span>
 <button id="palette" title="切换光谱（P）" aria-label="切换光谱，当前为冰焰"><i></i><span>冰焰</span></button>
 <button id="speed" title="改变时间流速（T）" aria-label="改变时间流速，当前为 1 倍">
@@ -118,7 +116,7 @@ in vec2 uv;
 out vec4 pixel;
 uniform sampler2D paths, sky, gas;
 uniform vec2 screen;
-uniform float clock, tilt, spin, zoom, roll,mode,jet,flare,time;
+uniform float clock, tilt, spin, zoom, roll,mode,flare;
 
 const float PI=3.14159265359;
 const float TAU=2.*PI;
@@ -191,20 +189,6 @@ void disk(float coord,float angle,vec2 dir,float layer) {
     radiance+=trans*source;
     trans*=1.-opacity;
 }
-vec3 jets(vec2 q){
-    float height=abs(q.y)-.98;
-    if(height<0. || jet<.001)return vec3(0.);
-    float z=height/max(.15,cos(tilt));
-    float phase=sign(q.y)*q.x/(.036+.115*z);
-    float edge=phase+.12*sin(z*7.-time*4.)+.16*sin(z*3.-time*2.);
-    vec2 st=vec2(phase*.055+sign(q.y)*.22,z*.118-time*.25);
-    vec3 cloud=textureLod(gas,st.yx,1.3).rgb;
-    float filament=abs(edge-.4*sin(z*14.-time*6.+cloud.r));
-    float rays=exp(-abs(edge)*3.5)*3.+exp(-filament*14.)*1.2+exp(-abs(edge)*1.24)*.48;
-    vec3 col=mode>1.5?vec3(.55,.17,1.):vec3(.08,.49,1.);
-    vec3 body=col*rays*pow(cloud.r+cloud.g,2.)+vec3(.55,.8,1.)*4.*exp(-abs(edge)*15.);
-    return body*smoothstep(0.,.13,height)*exp(-z*.84)*jet*(1.-smoothstep(1.,1.54,tilt));
-}
 void main(){
     float radius=min(screen.y*.204,screen.x*.214)*zoom;
     vec2 q=(uv-.5)*screen/radius;
@@ -222,7 +206,6 @@ void main(){
     float photon=exp(-abs(k)/line)*3.6+exp(-abs(k)/.021)*.18;
     vec3 rim=tint(dir.x,.76);
     radiance+=trans*rim*photon*(1.+5.*flare);
-    radiance+=jets(v);
     pixel=vec4(sqrt(max(radiance,vec3(0.)))*.35,1.);
 }
 </script>
@@ -489,7 +472,7 @@ function setup(gl,skyImage,gasImage){
         resize(w,h);
         prepare(scene,main,{sky,gas,paths});
         gl.uniform2f(scene.loc.screen,w,h);
-        for(const name of ['tilt','spin','zoom','clock','roll','jet','mode','time','flare'])gl.uniform1f(scene.loc[name],values[name]);
+        for(const name of ['tilt','spin','zoom','clock','roll','mode','flare'])gl.uniform1f(scene.loc[name],values[name]);
         draw();
         drawParticles(w,h,values);
         const composite={source:main.tex};
@@ -514,14 +497,13 @@ const byId=id=>document.getElementById(id);
 const canvas=document.querySelector('canvas');
 const ui=document.body.classList;
 const initial={tilt:.105,roll:.205,spin:0,zoom:1};
-const state={...initial,clock:6,time:0,mode:0,jet:0,flare:0,stars:[]};
+const state={...initial,clock:6,time:0,mode:0,flare:0,stars:[]};
 let paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let render,frameId,last,hideTimer;
 const clamp=(x,min,max)=>Math.max(min,Math.min(x,max));
 
 let cruiseStart=null;
 let speed=1;
-let constantJet=false;
 let impactAge=10;
 let soundOn=false,audio,master;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -541,13 +523,9 @@ function fly(){
     state.zoom=mix(cruiseStart.zoom,.97+.26*Math.sin(.39*t)-.26*high,blend);
     state.spin=cruiseStart.spin+t*.098;
 }
-function syncJet(){
-    state.flare=impactAge<3?Math.exp(-impactAge*2.7):0;
-    state.jet=(constantJet?1:0)+(impactAge<5?1.85*Math.exp(-impactAge*1.58):0);
-}
 function impact(){
     impactAge=0;
-    syncJet();
+    state.flare=1;
     tone(124,38,.22,1.9);
 }
 function step(dt){
@@ -563,7 +541,7 @@ function step(dt){
     for(let i=state.stars.length-1;i>=0;i--){
         if(state.stars[i].age>1.24)state.stars.splice(i,1);
     }
-    syncJet();
+    state.flare=impactAge<3?Math.exp(-impactAge*2.7):0;
 }
 function inject(px,py){
     const scale=Math.min(innerHeight*.204,innerWidth*.214)*state.zoom;
@@ -620,14 +598,6 @@ byId('sound').onclick=async()=>{
     tone(220,329.63,.065,1.4);
 };
 byId('cruise').onclick=()=>setCruise(!cruiseStart);
-byId('jets').onclick=()=>{
-    constantJet=!constantJet;
-    if(constantJet && state.tilt>1.){setCruise(false);state.tilt=.25;}
-    byId('jets').setAttribute('aria-pressed',String(constantJet));
-    syncJet();
-    tone(70,constantJet?220:40,.088,1.2);
-    queue();
-};
 byId('palette').onclick=()=>{
     state.mode=(state.mode+1)%palettes.length;
     const btn=byId('palette');
@@ -682,7 +652,7 @@ function reset(){
     setCruise(false);
     state.stars.length=0;
     impactAge=10;
-    syncJet();
+    state.flare=0;
     Object.assign(state,initial);
     queue();
 }
@@ -780,7 +750,7 @@ window.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.code==='KeyF'&&!byId('full').hidden&&!e.repeat)byId('full').click();
     if(!render)return;
-    const keys={KeyC:'cruise',KeyJ:'jets',KeyM:'sound',KeyP:'palette',KeyT:'speed'};
+    const keys={KeyC:'cruise',KeyM:'sound',KeyP:'palette',KeyT:'speed'};
     if(keys[e.code]&&!e.repeat){
         byId(keys[e.code]).click();
         return;
